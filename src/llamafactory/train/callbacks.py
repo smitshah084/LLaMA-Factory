@@ -239,6 +239,7 @@ class LogCallback(TrainerCallback):
         return sanitized
 
     def _write_log(self, output_dir: str, logs: dict[str, Any]) -> None:
+        sanitized_logs = self._sanitize_logs(logs)
         with open(os.path.join(output_dir, TRAINER_LOG), "a", encoding="utf-8") as f:
             f.write(json.dumps(sanitized_logs) + "\n")
 
