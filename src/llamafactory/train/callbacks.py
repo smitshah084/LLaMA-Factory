@@ -13,12 +13,14 @@
 # limitations under the License.
 
 import json
+import math
 import os
 import signal
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from numbers import Real
 from typing import TYPE_CHECKING, Any, Optional
 
 import torch
@@ -211,9 +213,34 @@ class LogCallback(TrainerCallback):
         self.elapsed_time = str(timedelta(seconds=int(elapsed_time)))
         self.remaining_time = str(timedelta(seconds=int(remaining_time)))
 
+    def _sanitize_logs(self, logs: dict[str, Any]) -> dict[str, Any]:
+        sanitized_keys: list[str] = []
+
+        def sanitize(value: Any, path: str) -> Any:
+            if isinstance(value, dict):
+                return {key: sanitize(val, f"{path}.{key}") for key, val in value.items()}
+
+            if isinstance(value, (list, tuple)):
+                return [sanitize(val, f"{path}[{idx}]") for idx, val in enumerate(value)]
+
+            if isinstance(value, Real) and not math.isfinite(value):
+                sanitized_keys.append(path)
+                return None
+
+            return value
+
+        sanitized = {key: sanitize(val, key) for key, val in logs.items()}
+
+        if sanitized_keys:
+            logger.debug(
+                "Non-finite trainer metrics sanitized for keys: %s", ", ".join(sorted(set(sanitized_keys)))
+            )
+
+        return sanitized
+
     def _write_log(self, output_dir: str, logs: dict[str, Any]) -> None:
         with open(os.path.join(output_dir, TRAINER_LOG), "a", encoding="utf-8") as f:
-            f.write(json.dumps(logs) + "\n")
+            f.write(json.dumps(sanitized_logs) + "\n")
 
     def _create_thread_pool(self, output_dir: str) -> None:
         os.makedirs(output_dir, exist_ok=True)
